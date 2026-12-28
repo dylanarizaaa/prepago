@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_5.CajaInterConfiguracion</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.9" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.3" />
+    <PackageReference Include="Serilog" Version="4.2.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\3.CajaInterNegocio\3.CajaInterNegocio.csproj" />
+    <ProjectReference Include="..\4.CajaInterDatos\4.CajaInterDatos.csproj" />
+    <ProjectReference Include="..\6.CajaInterTransversal\6.CajaInterTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>_1.SaldosServicios</RootNamespace>
+    <UserSecretsId>a6f5c076-965b-4f01-bd9b-f406b84b76c0</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <DockerfileContext>..\..\..</DockerfileContext>
+    <DockerComposeProjectPath>..\..\..\docker-compose.dcproj</DockerComposeProjectPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.CloudWatchLogs" Version="3.7.410.25" />
+    <PackageReference Include="AWSSDK.Core" Version="3.7.500.43" />
+    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="3.7.400" />
+    <PackageReference Include="AWSSDK.SimpleSystemsManagement" Version="3.7.504" />
+    <PackageReference Include="AWSSDK.SSO" Version="3.7.500" />
+    <PackageReference Include="AWSSDK.SSOOIDC" Version="3.7.500" />
+    <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.19.5" />
+    <PackageReference Include="Serilog" Version="3.0.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="5.0.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\2.SaldosContratosDatos\2.SaldosContratosDatos.csproj" />
+    <ProjectReference Include="..\5.SaldosConfiguracion\5.SaldosConfiguracion.csproj" />
+  </ItemGroup>
+
+</Project>

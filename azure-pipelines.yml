@@ -1,0 +1,277 @@
+# Starter pipeline
+# Start with a minimal pipeline that you can customize to build and deploy your code.
+# Add steps that build, run tests, deploy, and more:
+# https://aka.ms/yaml
+
+trigger:
+  branches:
+    include:
+      - Desarrollo
+      - QA
+      - Produccion
+  paths:
+    exclude:
+      - "*.yml"
+pool:
+  vmImage: "windows-latest"
+
+variables:
+- name: Directorio
+  value: "Prepago"
+- group: Veracode
+- group: Credentials-Sonar-Cloud
+- name: BuildConfiguration
+  value: "Release"
+- group: Credenciales_Generico
+- name: BuildParameters.TestProjects
+  value: "*/[Tt]ests/*.csproj"
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/De') }}:
+  - group: Prepagos-Desarrollo
+  - group: DOTNET_Servicios_Prepago ECS - Desarrollo
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/QA') }}:
+  - group: Prepagos_QA
+  - group: DOTNET_Servicios_Prepago ECS - QA
+- ${{ if startsWith(variables['Build.SourceBranch'], 'refs/heads/Prod') }}:
+  - group: Prepagos_Produccion
+  - group: DOTNET_Servicios_Prepago ECS - Produccion
+
+resources:
+  repositories:
+    - repository: DevOpsConfigRepo
+      type: git
+      name: DevOps-ConfiguracionesGenericas
+      ref: refs/heads/main
+# stages:
+stages:
+- stage: __default
+  jobs:
+  - job: buildCoberturaSonarVeracode
+    steps:
+      - checkout: self
+        clean: true
+        fetchDepth: 1
+
+      - template: ScriptsGenericos/Validacion-De-Variables-Linux.yml@DevOpsConfigRepo
+        parameters:
+          project: "$(System.TeamProject)"
+          pat: "$(pat_azure_devops)"
+          organization: "interrapidisimo"
+          yamlFilePath: "$(Build.SourcesDirectory)/azure-pipelines.yml"
+
+      - template: DevOpsConfig/PowershellScript.yml@DevOpsConfigRepo
+        parameters:
+          displayName: "Copiar ConfigDevOps"
+          targetType: "inline"
+          script: |
+            $rutaPadre = "$(Build.SourcesDirectory)\$(Directorio)"
+            if ('$(apis-publish)' -eq '*') {
+                $dirs = Get-ChildItem -Path $rutaPadre -Recurse -Directory
+                foreach ($dir in $dirs) {
+                    $configPath = Join-Path $dir.FullName 'ConfigDevOps'
+                    if (Test-Path $configPath) {
+                        Write-Host "Copiando desde $configPath a $($dir.FullName)"
+                        Copy-Item "$configPath\*" -Destination $dir.FullName -Recurse -Force
+                    }
+                }
+            }
+            else {
+                $projects = '$(apis-publish)' -split ','
+                foreach ($project in $projects) {
+                    $p = $project.Trim()
+                    $configPath = Join-Path "$rutaPadre\$p" "ConfigDevOps"
+                    if (Test-Path $configPath) {
+                        Write-Host "Copiando desde $configPath a $rutaPadre\$p"
+                        Copy-Item "$configPath\*" -Destination "$rutaPadre\$p" -Recurse -Force
+                    }
+                }
+            }
+
+      - template: DevOpsConfig/ReplaceTokensV6.yml@DevOpsConfigRepo
+        parameters:
+          rootDirectory: $(Directorio)/
+          displayName: "Replace Tokens in ECS *.json"
+
+      - template: DevOpsConfig/SonarQube-Prepare.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/NuGetAuthentication.yml@DevOpsConfigRepo
+        parameters:
+          nuGetServiceConnections: "Nuget_Maceio"
+
+      - template: DevOpsConfig/InstallNuGetTools.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/NuGetRestore.yml@DevOpsConfigRepo
+        parameters:
+          nugetConfigPath: "$(Build.SourcesDirectory)/NuGet.config"
+
+      - template: DevOpsConfig/BuildProject2.yml@DevOpsConfigRepo
+        parameters:
+          projects: |
+            **/*.csproj
+            !**/*Test*/**/*.csproj
+              # !**/*NUnit*/**/*.csproj
+
+      - template: DevOpsConfig/RunTests.yml@DevOpsConfigRepo
+        parameters:
+          projects: "Prepago/**/*.csproj"
+          continueOnError: true
+
+      - template: DevOpsConfig/CopyCoverage.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/GenerarReporteCobertura.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/PublishCoverage.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/PublicarReporteCoberturaCoverage.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/PublicarPruebasXML.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/SonarQube-Analyze.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/SonarQube-Publish.yml@DevOpsConfigRepo
+        parameters:
+          failWhenQualityGateFails: true
+
+      - template: DevOpsConfig/SonarQube-qualitygate.yml@DevOpsConfigRepo
+        parameters:
+          continueOnError: true
+          cobertura: 70
+
+      # Copiar todo el repositorio en una subcarpeta llamada 's' dentro de la carpeta de artefactos
+      - template: DevOpsConfig/CopyFiles.yml@DevOpsConfigRepo
+        parameters:
+          sourceFolder: "$(Build.SourcesDirectory)"
+          targetFolder: "$(Build.ArtifactStagingDirectory)/s/"
+
+      # Publicar el contenido del directorio de artefactos, incluyendo la carpeta "s"
+      - template: DevOpsConfig/PublishZip.yml@DevOpsConfigRepo
+        parameters:
+          displayName: "Publicar artefacto"
+          artifactPath: "$(Build.ArtifactStagingDirectory)"
+      - template: DevOpsConfig/CopiarBinarios.yml@DevOpsConfigRepo
+        parameters:
+          contents: |
+            **/bin/$(BuildConfiguration)/**/*.dll
+            **/bin/$(BuildConfiguration)/**/*.exe
+            !**/*.Test.dll
+            !**/*.Test.exe
+            !**/xunit*.dll
+            !**/nunit*.dll
+            !**/testhost.*
+
+
+      # Comprimir la carpeta "s" para veracode
+      - template: DevOpsConfig/ComprimirConfigDevOps.yml@DevOpsConfigRepo
+        parameters:
+          rootFolderOrFile: "$(Build.BinariesDirectory)/$(Build.Repository.Name)"
+          includeRootFolder: true
+          archiveFile: "$(Build.BinariesDirectory)/$(Build.Repository.Name).zip"
+
+      # Publicar artefacto ZIP para veracode
+      - template: DevOpsConfig/PublishArtifact.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/VeracodePipelineScan.yml@DevOpsConfigRepo
+
+      - template: DevOpsConfig/VeracodeAnalysis.yml@DevOpsConfigRepo
+        parameters:
+          displayName: "Análisis Veracode QA"
+          sandboxName: "$(Build.Repository.Name)_Sandbox"
+          createSandbox: true
+          condition: "startsWith(variables['Build.SourceBranchName'], 'QA')"
+
+      - template: DevOpsConfig/VeracodeAnalysis.yml@DevOpsConfigRepo
+        parameters:
+          displayName: "Análisis Veracode Prod"
+          maximumWaitTime: "60"
+          importResults: false
+          failUpload: false
+          failPolicy: false
+          condition: "startsWith(variables['Build.SourceBranchName'], 'Prod')"
+
+- stage: PushToECR
+  jobs:
+  - job: Push_ECR
+    pool:
+      vmImage: "ubuntu-latest"
+    steps:
+      - checkout: self
+
+      - template: DevOpsConfig/PowershellScript.yml@DevOpsConfigRepo
+        parameters:
+          displayName: "Copiar ConfigDevOps"
+          targetType: "inline"
+          script: |
+            $rutaPadre = "$(Build.SourcesDirectory)\$(Directorio)"
+            if ('$(apis-publish)' -eq '*') {
+                $dirs = Get-ChildItem -Path $rutaPadre -Recurse -Directory
+                foreach ($dir in $dirs) {
+                    $configPath = Join-Path $dir.FullName 'ConfigDevOps'
+                    if (Test-Path $configPath) {
+                        Write-Host "Copiando desde $configPath a $($dir.FullName)"
+                        Copy-Item "$configPath\*" -Destination $dir.FullName -Recurse -Force
+                    }
+                }
+            }
+            else {
+                $projects = '$(apis-publish)' -split ','
+                foreach ($project in $projects) {
+                    $p = $project.Trim()
+                    $configPath = Join-Path "$rutaPadre\$p" "ConfigDevOps"
+                    if (Test-Path $configPath) {
+                        Write-Host "Copiando desde $configPath a $rutaPadre\$p"
+                        Copy-Item "$configPath\*" -Destination "$rutaPadre\$p" -Recurse -Force
+                    }
+                }
+            }
+
+      - template: DevOpsConfig/ReplaceTokensV6.yml@DevOpsConfigRepo
+        parameters:
+          rootDirectory: $(Directorio)/
+          displayName: "Replace Tokens in ECS *.json"
+
+      - task: AWSShellScript@1
+        displayName: "Build and Push ECR"
+        inputs:
+          awsCredentials: "$(AWS_Credentials)"
+          regionName: "$(AWS_Region)"
+          scriptType: "inline"
+          inlineScript: |
+            #! /bin/bash
+            source_directory="$(Build.SourcesDirectory)/Prepago"
+            repository_name="$(ImageRepository)"
+
+            aws ecr describe-repositories --repository-names "$repository_name" > /dev/null 2>&1
+            if [ $? -ne 0 ]; then
+              aws ecr create-repository \
+                --repository-name "$repository_name" \
+                --image-scanning-configuration scanOnPush=true \
+                --image-tag-mutability IMMUTABLE \
+                --encryption-configuration encryptionType=AES256
+            fi
+
+            docker login --username AWS -p $(aws ecr get-login-password --region $(AWS_Region)) $(DockerRegistryServiceConnection)
+
+            if [[ "$(apis-publish)" == "*" ]]; then
+              dirs=($(find "$source_directory" -type d))
+              for dir in "${dirs[@]}"; do
+                if [[ -f "$dir/Dockerfile" ]]; then
+                  nombreimagen="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-zA-Z]//g')"
+                  (
+                    docker build -f "$dir/Dockerfile" --force-rm -t "$nombreimagen" --build-arg "BUILD_CONFIGURATION=$(BuildConfiguration)" .
+                    docker tag $nombreimagen:latest $(DockerRegistryServiceConnection)/$(ImageRepository):$nombreimagen-$(Build.BuildId)
+                    docker push $(DockerRegistryServiceConnection)/$(ImageRepository):$nombreimagen-$(Build.BuildId)
+                  ) &
+                fi
+              done
+              wait
+            else
+              IFS=',' read -ra projects <<< "$(apis-publish)"
+              for project in "${projects[@]}"; do
+                nombreimagen="$(basename "$project" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-zA-Z]//g')"
+                (
+                  docker build -f "$source_directory/$project/Dockerfile" --force-rm -t "$nombreimagen" --build-arg "BUILD_CONFIGURATION=$(BuildConfiguration)" .
+                  docker tag $nombreimagen:latest $(DockerRegistryServiceConnection)/$(ImageRepository):$nombreimagen-$(Build.BuildId)
+                  docker push $(DockerRegistryServiceConnection)/$(ImageRepository):$nombreimagen-$(Build.BuildId)
+                ) &
+              done
+              wait
+            fi

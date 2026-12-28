@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_4.CajaInterDatos</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\2.CajaInterContratosDatos\2.CajaInterContratosDatos.csproj" />
+    <ProjectReference Include="..\6.CajaInterTransversal\6.CajaInterTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

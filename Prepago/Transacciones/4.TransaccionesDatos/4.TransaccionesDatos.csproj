@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_4.TransaccionesDatos</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="RestSharp" Version="112.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\2.TransaccionesContratosDatos\2.TransaccionesContratosDatos.csproj" />
+    <ProjectReference Include="..\6.TransaccionesTransversal\6.TransaccionesTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

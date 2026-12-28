@@ -1,0 +1,30 @@
+{
+  "cluster": "#{clusterName}",
+  "serviceName": "#{serviceName_Saldos}",
+  "taskDefinition": "#{taskDefinition_Saldos}",
+  "desiredCount": #{desiredCount},
+  "launchType": "FARGATE",
+  "networkConfiguration": {
+    "awsvpcConfiguration": {
+      "subnets": [
+        "#{subnets_privada1}",
+        "#{subnets_privada2}"
+      ],
+      "securityGroups": [
+        "#{Grupo_Seguridad}"
+      ],
+      "assignPublicIp": "ENABLED"
+    }
+  },
+  "loadBalancers": [
+    {
+      "targetGroupArn": "NombretargetGroupArn",
+      "containerName": "#{containerName}",
+      "containerPort": #{http_port}
+    }
+  ],
+  "deploymentConfiguration": {
+    "maximumPercent": 201,
+    "minimumHealthyPercent": 100
+  }
+}

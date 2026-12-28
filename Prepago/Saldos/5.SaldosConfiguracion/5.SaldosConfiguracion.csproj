@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_5.SaldosConfiguracion</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.9" />
+    <PackageReference Include="Serilog" Version="3.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\3.SaldosNegocio\3.SaldosNegocio.csproj" />
+    <ProjectReference Include="..\4.SaldosDatos\4.SaldosDatos.csproj" />
+    <ProjectReference Include="..\6.SaldosTransversal\6.SaldosTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_7.CajaInterNUnit</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.6" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="Moq" Version="4.20.72" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit.Analyzers" Version="3.9.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.5.0" />
+    <PackageReference Include="xunit.extensibility.core" Version="2.9.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\1.CajaInterServicios\1.CajaInterServicios.csproj" />
+    <ProjectReference Include="..\2.CajaInterContratosDatos\2.CajaInterContratosDatos.csproj" />
+    <ProjectReference Include="..\3.CajaInterNegocio\3.CajaInterNegocio.csproj" />
+    <ProjectReference Include="..\4.CajaInterDatos\4.CajaInterDatos.csproj" />
+    <ProjectReference Include="..\5.CajaInterConfiguracion\5.CajaInterConfiguracion.csproj" />
+    <ProjectReference Include="..\6.CajaInterTransversal\6.CajaInterTransversal.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_4.DescuentoDatos</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\2.DescuentoContratoDatos\2.DescuentoContratosDatos.csproj" />
+    <ProjectReference Include="..\6.DescuentoTransversal\6.DescuentoTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

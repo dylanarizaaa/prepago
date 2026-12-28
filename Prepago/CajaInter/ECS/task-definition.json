@@ -1,0 +1,35 @@
+{
+  "family": "#{taskDefinition_CajaInter}",
+  "executionRoleArn": "#{executionRoleArn}",
+  "taskRoleArn": "#{taskRoleArn}",
+  "networkMode": "awsvpc",
+  "containerDefinitions": [
+    {
+      "name": "#{containerName}",
+      "image": "#{DockerRegistryServiceConnection}/#{ImageRepository}:#{NombreImagen_CajaInter}-#{Build.BuildId}",
+      "essential": true,
+      "memory": 2048,
+      "cpu": 1024,
+      "portMappings": [
+        {
+          "containerPort": #{http_port},
+          "hostPort": #{http_port}
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/#{taskDefinition_CajaInter}",
+          "awslogs-create-group": "true",
+          "awslogs-region": "#{AWS_REGION}",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ],
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "#{cpu}",
+  "memory": "#{memory}"
+}

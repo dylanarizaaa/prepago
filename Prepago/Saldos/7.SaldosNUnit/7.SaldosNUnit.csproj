@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.6" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.1.0" />
+    <PackageReference Include="Moq" Version="4.20.72" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="NUnit" Version="3.13.3" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.2.1" />
+    <PackageReference Include="NUnit.Analyzers" Version="3.3.0" />
+    <PackageReference Include="coverlet.collector" Version="3.1.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\1.SaldosServicios\1.SaldosServicios.csproj" />
+    <ProjectReference Include="..\2.SaldosContratosDatos\2.SaldosContratosDatos.csproj" />
+    <ProjectReference Include="..\3.SaldosNegocio\3.SaldosNegocio.csproj" />
+    <ProjectReference Include="..\4.SaldosDatos\4.SaldosDatos.csproj" />
+    <ProjectReference Include="..\5.SaldosConfiguracion\5.SaldosConfiguracion.csproj" />
+    <ProjectReference Include="..\6.SaldosTransversal\6.SaldosTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

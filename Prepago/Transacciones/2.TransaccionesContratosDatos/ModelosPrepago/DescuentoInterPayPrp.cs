@@ -1,0 +1,29 @@
+using System;
+using System.Collections.Generic;
+
+namespace _2.TransaccionesContratosDatos.ModelosPrepago;
+
+public partial class DescuentoInterPayPrp
+{
+    public int DipIdDescuento { get; set; }
+
+    public long DipIdPrepagoCliente { get; set; }
+
+    public int? DipIdRango { get; set; }
+
+    public int? DipCantidadGuia { get; set; }
+
+    public long? DipMonto { get; set; }
+
+    public DateTime DipFecha { get; set; }
+
+    public DateTime? DipFechaVigencia { get; set; }
+
+    public string DipUsuarioCreacion { get; set; } = null!;
+
+    public string DipActa { get; set; } = null!;
+
+    public short? DipIdTipoDescuento { get; set; }
+
+    public virtual PrepagoClientePrp DipIdPrepagoClienteNavigation { get; set; } = null!;
+}

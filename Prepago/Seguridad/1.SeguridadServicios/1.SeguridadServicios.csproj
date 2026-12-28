@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>_1.SeguridadServicios</RootNamespace>
+    <UserSecretsId>f94c251c-748d-4fd2-ba0c-e0678db3d341</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <DockerfileContext>..\..\..</DockerfileContext>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="3.7.400" />
+    <PackageReference Include="AWSSDK.SSO" Version="3.7.500" />
+    <PackageReference Include="AWSSDK.SSOOIDC" Version="3.7.500" />
+    <PackageReference Include="Microsoft.VisualStudio.Azure.Containers.Tools.Targets" Version="1.19.4" />
+    <PackageReference Include="RestSharp" Version="112.1.0" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.5.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\2.SeguridadNegocio\2.SeguridadNegocio.csproj" />
+    <ProjectReference Include="..\3.SeguridadConfiguracion\3.SeguridadConfiguracion.csproj" />
+    <ProjectReference Include="..\4.SeguridadTransversal\4.SeguridadTransversal.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,14 @@
+version: '3.4'
+
+services:
+  1.saldosservicios:
+    image: 792572687504.dkr.ecr.us-east-1.amazonaws.com/servicios-prepago-dev:saldosservicios-dev-v6
+    build:
+      context: .
+      dockerfile: Prepago/Saldos/1.SaldosServicios/Dockerfile
+
+  1.transaccionesservicios:
+    image: 792572687504.dkr.ecr.us-east-1.amazonaws.com/servicios-prepago-dev:transaccionesservicios-dev-v6
+    build:
+      context: .
+      dockerfile: Prepago/Transacciones/1.TransaccionesServicios/Dockerfile

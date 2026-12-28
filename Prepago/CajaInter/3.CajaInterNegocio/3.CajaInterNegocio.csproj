@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>_3.CajaInterNegocio</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\4.CajaInterDatos\4.CajaInterDatos.csproj" />
+    <ProjectReference Include="..\6.CajaInterTransversal\6.CajaInterTransversal.csproj" />
+  </ItemGroup>
+
+</Project>
