@@ -385,7 +385,7 @@ namespace _7.CajaInterNUnit.CajaInterNegocio
 
             var result = await _negocio.ObtenerInformeDescuentoCliente(CrearRequestDescuentoCliente(EnumTipoDescuento.Automático));
 
-            Assert.That(enviados.Select(e => e.Cedula), Is.EqualTo(new[] { "111", "222" }));
+            Assert.That(enviados.Select(e => e.Cedula), Is.EquivalentTo(new[] { "111", "222" }));
             Assert.That(result.Resultado!.ListaResultado.Select(i => i.MovilizadosInterPay), Is.EqualTo(new[] { 8, 8, 3, 0 }));
         }
 
@@ -404,7 +404,7 @@ namespace _7.CajaInterNUnit.CajaInterNegocio
             var result = await _negocio.ObtenerInformeDescuentoCliente(CrearRequestDescuentoCliente(EnumTipoDescuento.Personalizado));
 
             Assert.That(enviados.Select(e => (e.FechaInicio, e.FechaFin)),
-                Is.EqualTo(new (DateTime?, DateTime?)[] { (inicio1, fin1), (inicio2, fin2) }));
+                Is.EquivalentTo(new (DateTime?, DateTime?)[] { (inicio1, fin1), (inicio2, fin2) }));
             Assert.That(result.Resultado!.ListaResultado.Select(i => i.MovilizadosInterPay), Is.EqualTo(new[] { 12, 4 }));
             _repoMock.Verify(r => r.ObtenerUltimaFechaHistorialBusqueda(It.IsAny<DateTime>()), Times.Never);
         }
@@ -423,6 +423,86 @@ namespace _7.CajaInterNUnit.CajaInterNegocio
             var result = await _negocio.ObtenerInformeDescuentoCliente(CrearRequestDescuentoCliente(EnumTipoDescuento.Automático));
 
             Assert.That(result.Resultado!.ListaResultado[0].MovilizadosInterPay, Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task ObtenerInformeDescuento_Tipo3Automatico_CuentaIgualQueLaPantallaYAsignaFechas()
+        {
+            DateTime fechaFinal = new(2025, 1, 31);
+            DateTime ultimaFecha = new(2025, 2, 28);
+            ConfigurarListadoDescuentos(new ResponseInformeDescuentoCliente { NumeroDocumento = "111" });
+            _repoMock
+                .Setup(r => r.ObtenerUltimaFechaHistorialBusqueda(fechaFinal))
+                .ReturnsAsync(new ResponseConsultarUltimaFecha { UltimaFecha = ultimaFecha });
+            List<RequestInformeDetalladoCuentaEnvios> enviados = CapturarSolicitudesCuentaEnvios(r => r.Cedula == "111" ? 8 : 3);
+
+            await _negocio.ObtenerInformeDescuentoCliente(CrearRequestDescuentoCliente(EnumTipoDescuento.Automático));
+            List<ResponseInformeDescuentoCliente> exportados = await ExportarTipo3(
+                EnumTipoDescuento.Automático,
+                new ResponseInformeDescuentoCliente { NumeroDocumento = "111", MovilizadosInterPay = 99 },
+                new ResponseInformeDescuentoCliente { NumeroDocumento = "222", MovilizadosInterPay = 99 });
+
+            Assert.That(exportados.Select(r => r.MovilizadosInterPay), Is.EqualTo(new[] { 8, 3 }));
+            Assert.That(exportados.Select(r => r.FechaInicialDescuento), Is.All.EqualTo(fechaFinal));
+            Assert.That(exportados.Select(r => r.FechaFinalDescuento), Is.All.EqualTo(ultimaFecha));
+            Assert.That(enviados, Has.Count.EqualTo(3));
+            Assert.That(enviados.Select(e => (e.FechaInicio, e.FechaFin)), Is.All.EqualTo(((DateTime?)fechaFinal, (DateTime?)ultimaFecha)));
+            _repoMock.Verify(r => r.ObtenerInformeDescuentoClienteSinPaginar(
+                It.Is<RequestObtenerInformeDescuento>(c => c.FechaInicio == fechaFinal && c.FechaFinal == ultimaFecha)), Times.Once);
+        }
+
+        [Test]
+        public async Task ObtenerInformeDescuento_Tipo3Personalizado_UsaFechasDelRegistroSinInferir()
+        {
+            DateTime inicio = new(2025, 1, 10);
+            DateTime fin = new(2025, 1, 20);
+            List<RequestInformeDetalladoCuentaEnvios> enviados = CapturarSolicitudesCuentaEnvios(_ => 12);
+
+            List<ResponseInformeDescuentoCliente> exportados = await ExportarTipo3(
+                EnumTipoDescuento.Personalizado,
+                new ResponseInformeDescuentoCliente { NumeroDocumento = "111", FechaInicialDescuento = inicio, FechaFinalDescuento = fin });
+
+            Assert.That(enviados, Has.Count.EqualTo(1));
+            Assert.That(enviados[0].FechaInicio, Is.EqualTo(inicio));
+            Assert.That(enviados[0].FechaFin, Is.EqualTo(fin));
+            Assert.That(exportados[0].MovilizadosInterPay, Is.EqualTo(12));
+            Assert.That(exportados[0].FechaInicialDescuento, Is.EqualTo(inicio));
+            Assert.That(exportados[0].FechaFinalDescuento, Is.EqualTo(fin));
+            _repoMock.Verify(r => r.ObtenerUltimaFechaHistorialBusqueda(It.IsAny<DateTime>()), Times.Never);
+        }
+
+        [Test]
+        public async Task ObtenerInformeDescuento_Tipo3SinTipoDescuento_ConservaCantidadDeLaVista()
+        {
+            List<RequestInformeDetalladoCuentaEnvios> enviados = CapturarSolicitudesCuentaEnvios(_ => 12);
+
+            List<ResponseInformeDescuentoCliente> exportados = await ExportarTipo3(
+                null,
+                new ResponseInformeDescuentoCliente { NumeroDocumento = "111", MovilizadosInterPay = 99 });
+
+            Assert.That(enviados, Is.Empty);
+            Assert.That(exportados[0].MovilizadosInterPay, Is.EqualTo(99));
+        }
+
+        private async Task<List<ResponseInformeDescuentoCliente>> ExportarTipo3(EnumTipoDescuento? tipoDescuento, params ResponseInformeDescuentoCliente[] registros)
+        {
+            List<ResponseInformeDescuentoCliente>? exportados = null;
+            ConfigurarUsuarioAutenticado();
+            ConfigurarExportacionYNotificacion();
+            _repoMock
+                .Setup(r => r.ObtenerInformeDescuentoClienteSinPaginar(It.IsAny<RequestObtenerInformeDescuento>()))
+                .ReturnsAsync(registros.ToList());
+            _reportesMock
+                .Setup(r => r.Generar(EnumTipoReporteInformeExcel.InformeDescuentoCliente, It.IsAny<object>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<string>()))
+                .Callback((EnumTipoReporteInformeExcel _, object datos, DateTime _, DateTime _, string _) => exportados = (List<ResponseInformeDescuentoCliente>)datos)
+                .Returns([1, 2, 3]);
+
+            RequestObtenerInformeDescuento request = CrearRequestObtenerInforme(EnumTipoInformeDescuento.InformeDescuentoCliente);
+            request.TipoDescuento = tipoDescuento;
+            var result = await _negocio.ObtenerInformeDescuento(request);
+
+            Assert.That(result.StatusCode, Is.EqualTo((int)HttpStatusCode.OK));
+            return exportados!;
         }
 
         private static RequestInformeDescuentoCliente CrearRequestDescuentoCliente(EnumTipoDescuento tipoDescuento)
@@ -459,7 +539,10 @@ namespace _7.CajaInterNUnit.CajaInterNegocio
                 .ReturnsAsync((HttpMethod _, string _, Dictionary<string, string>? _, Dictionary<string, string>? _, object? content) =>
                 {
                     RequestInformeDetalladoCuentaEnvios solicitud = (RequestInformeDetalladoCuentaEnvios)content!;
-                    enviados.Add(solicitud);
+                    lock (enviados)
+                    {
+                        enviados.Add(solicitud);
+                    }
                     return new Respuesta<List<ResponseInformeDetalladoVentasDescuento>>
                     {
                         OperacionExitosa = true,

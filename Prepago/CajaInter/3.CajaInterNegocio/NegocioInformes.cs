@@ -20,6 +20,9 @@ namespace _3.CajaInterNegocio
 {
     public class NegocioInformes(IRepositorioInformes repositorio, IIntegraciones integraciones, IConfiguration configuration, IUtilidades utilidades, IReportesInformes reportesInformes, IServicioExcel servicioExcel, IServicioCorreoUsuario servicioCorreoUsuario) : INegocioInformes
     {
+        // Limita la carga sobre CuentaEnvios: se hace una consulta por cliente y rango de fechas
+        private const int MaximoConsultasSimultaneas = 5;
+
         public async Task<RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>> ObtenerInformeDescuentoCliente(RequestInformeDescuentoCliente requestInforme)
         {
             RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>? validacion = await ValidarRequestInforme(requestInforme);
@@ -29,7 +32,10 @@ namespace _3.CajaInterNegocio
             }
 
             ResultadoPaginado<ResponseInformeDescuentoCliente> resultadoPaginado = await repositorio.ObtenerInformeDescuentoCliente(requestInforme);
-            await AsignarMovilizadosAsync(resultadoPaginado.ListaResultado, requestInforme);
+            (DateTime Inicio, DateTime Fin)? rangoAutomatico = requestInforme.TipoDescuento == EnumTipoDescuento.Automático
+                ? await CalcularRangoAutomaticoAsync(requestInforme.FechaFinal)
+                : null;
+            await AsignarMovilizadosAsync(resultadoPaginado.ListaResultado, rangoAutomatico);
             if (resultadoPaginado.ListaResultado.Count == 0)
             {
                 return new RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>
@@ -64,30 +70,22 @@ namespace _3.CajaInterNegocio
 
         /// <summary>
         /// Asigna a cada registro la cantidad de guías que muestra el reporte detallado.
-        /// En personalizado se usan las fechas propias de cada registro, sin inferirlas del historial.
+        /// Con <paramref name="rangoAutomatico"/> todos se cuentan en ese rango; si es null (personalizado)
+        /// se usan las fechas propias de cada registro, sin inferirlas del historial.
         /// </summary>
-        private async Task AsignarMovilizadosAsync(List<ResponseInformeDescuentoCliente> items, RequestInformeDescuentoCliente request)
+        private async Task AsignarMovilizadosAsync(List<ResponseInformeDescuentoCliente> items, (DateTime Inicio, DateTime Fin)? rangoAutomatico)
         {
-            List<ResponseInformeDescuentoCliente> itemsValidos = items
+            var grupos = items
                 .Where(item => !string.IsNullOrWhiteSpace(item.NumeroDocumento))
+                .GroupBy(item => (
+                    Cedula: item.NumeroDocumento.Trim(),
+                    Inicio: rangoAutomatico?.Inicio ?? item.FechaInicialDescuento,
+                    Fin: rangoAutomatico?.Fin ?? item.FechaFinalDescuento))
                 .ToList();
 
-            if (itemsValidos.Count == 0)
-            {
-                return;
-            }
+            ParallelOptions opciones = new() { MaxDegreeOfParallelism = MaximoConsultasSimultaneas };
 
-            bool esAutomatico = request.TipoDescuento == EnumTipoDescuento.Automático;
-            (DateTime Inicio, DateTime Fin) rangoAutomatico = esAutomatico
-                ? await CalcularRangoAutomaticoAsync(request.FechaFinal)
-                : default;
-
-            var grupos = itemsValidos.GroupBy(item => (
-                Cedula: item.NumeroDocumento.Trim(),
-                Inicio: esAutomatico ? rangoAutomatico.Inicio : item.FechaInicialDescuento,
-                Fin: esAutomatico ? rangoAutomatico.Fin : item.FechaFinalDescuento));
-
-            foreach (var grupo in grupos)
+            await Parallel.ForEachAsync(grupos, opciones, async (grupo, _) =>
             {
                 int cantidad = await ContarGuiasReporteAsync(grupo.Key.Cedula, grupo.Key.Inicio, grupo.Key.Fin);
 
@@ -95,7 +93,7 @@ namespace _3.CajaInterNegocio
                 {
                     item.MovilizadosInterPay = cantidad;
                 }
-            }
+            });
         }
 
         /// <summary>
@@ -641,20 +639,14 @@ namespace _3.CajaInterNegocio
 
         private async Task<RespuestaGeneral<ResponseObtenerInformeDescuento>> EnviarInformeDescuentoCliente(RequestObtenerInformeDescuento request, string usuario, string correo)
         {
-            DateTime fechaInicioConsulta = request.FechaInicio;
-            DateTime fechaFinalConsulta = request.FechaFinal;
-
-            if (request.TipoDescuento == EnumTipoDescuento.Automático)
-            {
-                ResponseConsultarUltimaFecha ultimaFecha = await repositorio.ObtenerUltimaFechaHistorialBusqueda(request.FechaFinal);
-                fechaInicioConsulta = request.FechaFinal;
-                fechaFinalConsulta = ultimaFecha?.UltimaFecha ?? DateTime.Now;
-            }
+            (DateTime Inicio, DateTime Fin)? rangoAutomatico = request.TipoDescuento == EnumTipoDescuento.Automático
+                ? await CalcularRangoAutomaticoAsync(request.FechaFinal)
+                : null;
 
             RequestObtenerInformeDescuento consultaRequest = new()
             {
-                FechaInicio = fechaInicioConsulta,
-                FechaFinal = fechaFinalConsulta,
+                FechaInicio = rangoAutomatico?.Inicio ?? request.FechaInicio,
+                FechaFinal = rangoAutomatico?.Fin ?? request.FechaFinal,
                 TipoInforme = request.TipoInforme,
                 TipoDescuento = request.TipoDescuento,
                 Guias = request.Guias,
@@ -675,7 +667,20 @@ namespace _3.CajaInterNegocio
                 };
             }
 
-            await EnriquecerConMovilizadosAsync(registros, request.FechaInicio, request.FechaFinal, request.TipoDescuento, request.TipoInforme);
+            // Sin tipo de descuento se conserva la cantidad que trae la vista
+            if (request.TipoDescuento is EnumTipoDescuento.Automático or EnumTipoDescuento.Personalizado)
+            {
+                await AsignarMovilizadosAsync(registros, rangoAutomatico);
+            }
+
+            if (rangoAutomatico is { } rango)
+            {
+                foreach (ResponseInformeDescuentoCliente registro in registros)
+                {
+                    registro.FechaInicialDescuento = rango.Inicio;
+                    registro.FechaFinalDescuento = rango.Fin;
+                }
+            }
 
             string prefijo = $"InformeDescuentoCliente_{request.FechaInicio:yyyyMMdd}_{request.FechaFinal:yyyyMMdd}_";
             string urlFirmada = await GenerarYSubirReporteAsync<ResponseInformeDescuentoCliente>(request, registros, prefijo, usuario);
