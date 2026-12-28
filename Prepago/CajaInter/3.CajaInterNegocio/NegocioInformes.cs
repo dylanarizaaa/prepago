@@ -20,6 +20,9 @@ namespace _3.CajaInterNegocio
 {
     public class NegocioInformes(IRepositorioInformes repositorio, IIntegraciones integraciones, IConfiguration configuration, IUtilidades utilidades, IReportesInformes reportesInformes, IServicioExcel servicioExcel, IServicioCorreoUsuario servicioCorreoUsuario) : INegocioInformes
     {
+        // Limita la carga sobre CuentaEnvios: se hace una consulta por cliente y rango de fechas
+        private const int MaximoConsultasSimultaneas = 5;
+
         public async Task<RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>> ObtenerInformeDescuentoCliente(RequestInformeDescuentoCliente requestInforme)
         {
             RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>? validacion = await ValidarRequestInforme(requestInforme);
@@ -29,7 +32,10 @@ namespace _3.CajaInterNegocio
             }
 
             ResultadoPaginado<ResponseInformeDescuentoCliente> resultadoPaginado = await repositorio.ObtenerInformeDescuentoCliente(requestInforme);
-            await EnriquecerConMovilizadosAsync(resultadoPaginado.ListaResultado,requestInforme.FechaInicio,requestInforme.FechaFinal,requestInforme.TipoDescuento,null);
+            (DateTime Inicio, DateTime Fin)? rangoAutomatico = requestInforme.TipoDescuento == EnumTipoDescuento.Automático
+                ? await CalcularRangoAutomaticoAsync(requestInforme.FechaFinal)
+                : null;
+            await AsignarMovilizadosAsync(resultadoPaginado.ListaResultado, rangoAutomatico);
             if (resultadoPaginado.ListaResultado.Count == 0)
             {
                 return new RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>
@@ -50,6 +56,67 @@ namespace _3.CajaInterNegocio
                 Mensaje = "Se encontraron descuentos aplicados.",
                 StatusCode = (int)HttpStatusCode.OK
             };
+        }
+
+        /// <summary>
+        /// Rango de fechas del descuento automático. Lo comparten la consulta en pantalla y el reporte
+        /// detallado para que ambos cuenten las mismas guías.
+        /// </summary>
+        private async Task<(DateTime Inicio, DateTime Fin)> CalcularRangoAutomaticoAsync(DateTime fechaFinal)
+        {
+            ResponseConsultarUltimaFecha? ultimaFecha = await repositorio.ObtenerUltimaFechaHistorialBusqueda(fechaFinal);
+            return (fechaFinal, ultimaFecha?.UltimaFecha ?? DateTime.Now);
+        }
+
+        /// <summary>
+        /// Asigna a cada registro la cantidad de guías que muestra el reporte detallado.
+        /// Con <paramref name="rangoAutomatico"/> todos se cuentan en ese rango; si es null (personalizado)
+        /// se usan las fechas propias de cada registro, sin inferirlas del historial.
+        /// </summary>
+        private async Task AsignarMovilizadosAsync(List<ResponseInformeDescuentoCliente> items, (DateTime Inicio, DateTime Fin)? rangoAutomatico)
+        {
+            var grupos = items
+                .Where(item => !string.IsNullOrWhiteSpace(item.NumeroDocumento))
+                .GroupBy(item => (
+                    Cedula: item.NumeroDocumento.Trim(),
+                    Inicio: rangoAutomatico?.Inicio ?? item.FechaInicialDescuento,
+                    Fin: rangoAutomatico?.Fin ?? item.FechaFinalDescuento))
+                .ToList();
+
+            ParallelOptions opciones = new() { MaxDegreeOfParallelism = MaximoConsultasSimultaneas };
+
+            await Parallel.ForEachAsync(grupos, opciones, async (grupo, _) =>
+            {
+                int cantidad = await ContarGuiasReporteAsync(grupo.Key.Cedula, grupo.Key.Inicio, grupo.Key.Fin);
+
+                foreach (ResponseInformeDescuentoCliente item in grupo)
+                {
+                    item.MovilizadosInterPay = cantidad;
+                }
+            });
+        }
+
+        /// <summary>
+        /// Total de guías según el mismo servicio del reporte detallado. Se pide una página de un registro
+        /// porque solo se necesita TotalRegistros.
+        /// </summary>
+        private async Task<int> ContarGuiasReporteAsync(string cedula, DateTime inicio, DateTime fin)
+        {
+            RequestDetalladoVentasDescuento solicitud = new()
+            {
+                Cedula = cedula,
+                FechaInicio = inicio,
+                FechaFin = fin,
+                Pagina = 1,
+                CantidadRegistros = 1
+            };
+
+            Respuesta<List<ResponseInformeDetalladoVentasDescuento>>? respuesta =
+                await SolicitarInformeDetalladoVentasDescuento(solicitud, null, paginar: true);
+
+            return respuesta is { OperacionExitosa: true }
+                ? respuesta.Resultado?.FirstOrDefault()?.TotalRegistros ?? 0
+                : 0;
         }
 
         private async Task<bool> ValidacionCedula(RequestDetalladoVentasDescuento request)
@@ -376,9 +443,7 @@ namespace _3.CajaInterNegocio
                 case EnumTipoInformeDescuento.InformeDetalleDescuentoCliente:
                     if (request.TipoDescuento == EnumTipoDescuento.Automático)
                     {
-                        ResponseConsultarUltimaFecha ultimaFecha = await repositorio.ObtenerUltimaFechaHistorialBusqueda(request.FechaFinal);
-                        solicitud.FechaInicio = request.FechaFinal;
-                        solicitud.FechaFin = ultimaFecha?.UltimaFecha ?? DateTime.Now;
+                        (solicitud.FechaInicio, solicitud.FechaFin) = await CalcularRangoAutomaticoAsync(request.FechaFinal);
                     }
                     else
                     {
@@ -574,20 +639,14 @@ namespace _3.CajaInterNegocio
 
         private async Task<RespuestaGeneral<ResponseObtenerInformeDescuento>> EnviarInformeDescuentoCliente(RequestObtenerInformeDescuento request, string usuario, string correo)
         {
-            DateTime fechaInicioConsulta = request.FechaInicio;
-            DateTime fechaFinalConsulta = request.FechaFinal;
-
-            if (request.TipoDescuento == EnumTipoDescuento.Automático)
-            {
-                ResponseConsultarUltimaFecha ultimaFecha = await repositorio.ObtenerUltimaFechaHistorialBusqueda(request.FechaFinal);
-                fechaInicioConsulta = request.FechaFinal;
-                fechaFinalConsulta = ultimaFecha?.UltimaFecha ?? DateTime.Now;
-            }
+            (DateTime Inicio, DateTime Fin)? rangoAutomatico = request.TipoDescuento == EnumTipoDescuento.Automático
+                ? await CalcularRangoAutomaticoAsync(request.FechaFinal)
+                : null;
 
             RequestObtenerInformeDescuento consultaRequest = new()
             {
-                FechaInicio = fechaInicioConsulta,
-                FechaFinal = fechaFinalConsulta,
+                FechaInicio = rangoAutomatico?.Inicio ?? request.FechaInicio,
+                FechaFinal = rangoAutomatico?.Fin ?? request.FechaFinal,
                 TipoInforme = request.TipoInforme,
                 TipoDescuento = request.TipoDescuento,
                 Guias = request.Guias,
@@ -608,7 +667,20 @@ namespace _3.CajaInterNegocio
                 };
             }
 
-            await EnriquecerConMovilizadosAsync(registros, request.FechaInicio, request.FechaFinal, request.TipoDescuento, request.TipoInforme);
+            // Sin tipo de descuento se conserva la cantidad que trae la vista
+            if (request.TipoDescuento is EnumTipoDescuento.Automático or EnumTipoDescuento.Personalizado)
+            {
+                await AsignarMovilizadosAsync(registros, rangoAutomatico);
+            }
+
+            if (rangoAutomatico is { } rango)
+            {
+                foreach (ResponseInformeDescuentoCliente registro in registros)
+                {
+                    registro.FechaInicialDescuento = rango.Inicio;
+                    registro.FechaFinalDescuento = rango.Fin;
+                }
+            }
 
             string prefijo = $"InformeDescuentoCliente_{request.FechaInicio:yyyyMMdd}_{request.FechaFinal:yyyyMMdd}_";
             string urlFirmada = await GenerarYSubirReporteAsync<ResponseInformeDescuentoCliente>(request, registros, prefijo, usuario);
