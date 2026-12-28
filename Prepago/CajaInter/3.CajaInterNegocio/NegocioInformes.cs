@@ -29,7 +29,7 @@ namespace _3.CajaInterNegocio
             }
 
             ResultadoPaginado<ResponseInformeDescuentoCliente> resultadoPaginado = await repositorio.ObtenerInformeDescuentoCliente(requestInforme);
-            await EnriquecerConMovilizadosAsync(resultadoPaginado.ListaResultado,requestInforme.FechaInicio,requestInforme.FechaFinal,requestInforme.TipoDescuento,null);
+            await AsignarMovilizadosAsync(resultadoPaginado.ListaResultado, requestInforme);
             if (resultadoPaginado.ListaResultado.Count == 0)
             {
                 return new RespuestaGeneral<ResultadoPaginado<ResponseInformeDescuentoCliente>>
@@ -50,6 +50,75 @@ namespace _3.CajaInterNegocio
                 Mensaje = "Se encontraron descuentos aplicados.",
                 StatusCode = (int)HttpStatusCode.OK
             };
+        }
+
+        /// <summary>
+        /// Rango de fechas del descuento automático. Lo comparten la consulta en pantalla y el reporte
+        /// detallado para que ambos cuenten las mismas guías.
+        /// </summary>
+        private async Task<(DateTime Inicio, DateTime Fin)> CalcularRangoAutomaticoAsync(DateTime fechaFinal)
+        {
+            ResponseConsultarUltimaFecha? ultimaFecha = await repositorio.ObtenerUltimaFechaHistorialBusqueda(fechaFinal);
+            return (fechaFinal, ultimaFecha?.UltimaFecha ?? DateTime.Now);
+        }
+
+        /// <summary>
+        /// Asigna a cada registro la cantidad de guías que muestra el reporte detallado.
+        /// En personalizado se usan las fechas propias de cada registro, sin inferirlas del historial.
+        /// </summary>
+        private async Task AsignarMovilizadosAsync(List<ResponseInformeDescuentoCliente> items, RequestInformeDescuentoCliente request)
+        {
+            List<ResponseInformeDescuentoCliente> itemsValidos = items
+                .Where(item => !string.IsNullOrWhiteSpace(item.NumeroDocumento))
+                .ToList();
+
+            if (itemsValidos.Count == 0)
+            {
+                return;
+            }
+
+            bool esAutomatico = request.TipoDescuento == EnumTipoDescuento.Automático;
+            (DateTime Inicio, DateTime Fin) rangoAutomatico = esAutomatico
+                ? await CalcularRangoAutomaticoAsync(request.FechaFinal)
+                : default;
+
+            var grupos = itemsValidos.GroupBy(item => (
+                Cedula: item.NumeroDocumento.Trim(),
+                Inicio: esAutomatico ? rangoAutomatico.Inicio : item.FechaInicialDescuento,
+                Fin: esAutomatico ? rangoAutomatico.Fin : item.FechaFinalDescuento));
+
+            foreach (var grupo in grupos)
+            {
+                int cantidad = await ContarGuiasReporteAsync(grupo.Key.Cedula, grupo.Key.Inicio, grupo.Key.Fin);
+
+                foreach (ResponseInformeDescuentoCliente item in grupo)
+                {
+                    item.MovilizadosInterPay = cantidad;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Total de guías según el mismo servicio del reporte detallado. Se pide una página de un registro
+        /// porque solo se necesita TotalRegistros.
+        /// </summary>
+        private async Task<int> ContarGuiasReporteAsync(string cedula, DateTime inicio, DateTime fin)
+        {
+            RequestDetalladoVentasDescuento solicitud = new()
+            {
+                Cedula = cedula,
+                FechaInicio = inicio,
+                FechaFin = fin,
+                Pagina = 1,
+                CantidadRegistros = 1
+            };
+
+            Respuesta<List<ResponseInformeDetalladoVentasDescuento>>? respuesta =
+                await SolicitarInformeDetalladoVentasDescuento(solicitud, null, paginar: true);
+
+            return respuesta is { OperacionExitosa: true }
+                ? respuesta.Resultado?.FirstOrDefault()?.TotalRegistros ?? 0
+                : 0;
         }
 
         private async Task<bool> ValidacionCedula(RequestDetalladoVentasDescuento request)
@@ -376,9 +445,7 @@ namespace _3.CajaInterNegocio
                 case EnumTipoInformeDescuento.InformeDetalleDescuentoCliente:
                     if (request.TipoDescuento == EnumTipoDescuento.Automático)
                     {
-                        ResponseConsultarUltimaFecha ultimaFecha = await repositorio.ObtenerUltimaFechaHistorialBusqueda(request.FechaFinal);
-                        solicitud.FechaInicio = request.FechaFinal;
-                        solicitud.FechaFin = ultimaFecha?.UltimaFecha ?? DateTime.Now;
+                        (solicitud.FechaInicio, solicitud.FechaFin) = await CalcularRangoAutomaticoAsync(request.FechaFinal);
                     }
                     else
                     {
